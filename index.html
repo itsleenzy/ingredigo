@@ -1,0 +1,104 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>IngrediGo</title>
+    <link rel="manifest" href="manifest.json">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .scanner-line {
+            animation: scan 2s infinite linear;
+            background: linear-gradient(to bottom, transparent, #3b82f6, transparent);
+        }
+
+        @keyframes scan {
+            0% { top: 0%; }
+            100% { top: 100%; }
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-white min-h-screen flex flex-col items-center p-6">
+    <header class="mb-6 text-center">
+        <img src="logo.png" alt="IngrediGo logo" class="mx-auto h-16 w-16 object-contain mb-3" />
+        <h1 class="text-4xl font-black tracking-tighter text-blue-500">IngrediGo</h1>
+        <p class="text-slate-400 text-sm">Instant Safety Check</p>
+    </header>
+
+    <div class="relative w-full max-w-sm aspect-[3/4] rounded-3xl overflow-hidden border-4 border-slate-800 shadow-2xl">
+        <video id="video" class="w-full h-full object-cover" autoplay playsinline></video>
+        <div class="scanner-line absolute left-0 w-full h-12 z-10 opacity-50"></div>
+    </div>
+
+    <div class="mt-8 w-full max-w-sm space-y-4">
+        <button id="scan-btn" class="w-full bg-blue-600 hover:bg-blue-500 py-4 rounded-2xl font-bold text-xl transition-all active:scale-95 shadow-lg shadow-blue-900/20">
+            ANALYZE LABEL
+        </button>
+
+        <div id="status" class="hidden p-4 rounded-2xl text-center font-medium border-2"></div>
+    </div>
+
+    <script>
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('sw.js');
+        }
+
+        const video = document.getElementById('video');
+        const scanBtn = document.getElementById('scan-btn');
+        const status = document.getElementById('status');
+
+        const defaultApiBase = (window.location.protocol.startsWith('http') && window.location.hostname)
+            ? `${window.location.protocol}//${window.location.hostname}:5000`
+            : 'http://127.0.0.1:5000';
+        const apiBase = localStorage.getItem('ingredigoApiBase') || defaultApiBase;
+
+        navigator.mediaDevices.getUserMedia({
+            video: { facingMode: 'environment' }
+        }).then((stream) => {
+            video.srcObject = stream;
+        }).catch((err) => alert('Camera error: ' + err));
+
+        scanBtn.onclick = async () => {
+            status.classList.remove('hidden');
+            status.innerText = 'Thinking...';
+            status.className = 'p-4 rounded-2xl text-center font-medium border-2 border-slate-700 bg-slate-900';
+
+            if (!video.videoWidth || !video.videoHeight) {
+                status.innerText = 'Camera is not ready yet. Please try again.';
+                status.className = 'p-4 rounded-2xl text-center font-bold border-2 border-yellow-500 bg-yellow-950 text-yellow-300';
+                return;
+            }
+
+            const canvas = document.createElement('canvas');
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            canvas.getContext('2d').drawImage(video, 0, 0);
+            const base64Image = canvas.toDataURL('image/jpeg').split(',')[1];
+
+            try {
+                const response = await fetch(`${apiBase}/scan`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        image: base64Image,
+                        allergies: 'Peanuts, Dairy, Gluten'
+                    })
+                });
+
+                const data = await response.json();
+
+                if (data.safe) {
+                    status.innerText = 'SAFE: ' + data.reason;
+                    status.className = 'p-4 rounded-2xl text-center font-bold border-2 border-green-500 bg-green-950 text-green-400';
+                } else {
+                    status.innerText = 'DANGER: ' + data.reason;
+                    status.className = 'p-4 rounded-2xl text-center font-bold border-2 border-red-500 bg-red-950 text-red-400';
+                }
+            } catch (err) {
+                status.innerText = 'Error connecting to server.';
+                status.className = 'p-4 rounded-2xl text-center font-bold border-2 border-red-500 bg-red-950 text-red-400';
+            }
+        };
+    </script>
+</body>
+</html>
